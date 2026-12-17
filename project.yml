@@ -1,0 +1,107 @@
+name: KingfisherServer
+options:
+  bundleIdPrefix: com.lanteacorp.kingfisher
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5"
+    ENABLE_USER_SCRIPT_SANDBOXING: false
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_HARDENED_RUNTIME: true
+
+targets:
+  KingfisherServer:
+    type: application
+    platform: macOS
+    sources:
+      - path: KingfisherServer
+        excludes:
+          - Info.plist
+    configFiles:
+      Debug: Signing/KingfisherServer.xcconfig
+      Release: Signing/KingfisherServer.xcconfig
+    info:
+      path: KingfisherServer/Info.plist
+      properties:
+        CFBundleDisplayName: Kingfisher Server
+        LSUIElement: true
+        NSHumanReadableCopyright: LanteaCorp, a Lantea LLC company
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_NAME: Kingfisher Server
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: 1
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SDKROOT: macosx
+        KINGFISHER_BINARIES_DIR: $(SRCROOT)/Binaries
+    postCompileScripts:
+      - name: Embed Runtime
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          contents="$BUILT_PRODUCTS_DIR/$CONTENTS_FOLDER_PATH"
+          src="$KINGFISHER_BINARIES_DIR"
+          identity="${EXPANDED_CODE_SIGN_IDENTITY:--}"
+          stamp="$TARGET_TEMP_DIR/embed-runtime.stamp"
+          key="server-only|$identity|$src|$(stat -f %m "$src/bundle" 2>/dev/null)"
+          mkdir -p "$contents/Helpers"
+          if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$key" ] && [ -z "$(find "$src" -newer "$stamp" -print -quit 2>/dev/null)" ]; then
+            exit 0
+          fi
+          rm -rf "$contents/Helpers" "$contents/Frameworks" "$contents/Resources/vips" "$contents/Resources/postgres" "$contents/Resources/ffmpeg" "$contents/Resources/etc" "$contents/Resources/licenses"
+          mkdir -p "$contents/Helpers"
+          if [ -d "$src/bundle" ]; then
+            ditto "$src/bundle" "$contents"
+          elif [ -f "$src/kingfisher-server" ]; then
+            cp -f "$src/kingfisher-server" "$contents/Helpers/kingfisher-server"
+          fi
+          machos="$TARGET_TEMP_DIR/embed-runtime.list"
+          : > "$machos"
+          for dir in Helpers Frameworks Resources/vips Resources/postgres Resources/ffmpeg; do
+            [ -d "$contents/$dir" ] || continue
+            find "$contents/$dir" -type f | while IFS= read -r f; do
+              kind="$(file -b "$f")"
+              case "$kind" in
+                *Mach-O*"dynamically linked shared library"*|*Mach-O*bundle*) echo "0 $f" ;;
+                *Mach-O*) echo "1 $f" ;;
+              esac
+            done >> "$machos"
+          done
+          if [ "$identity" = "-" ]; then
+            flags="--timestamp=none"
+          else
+            flags="--options runtime --timestamp"
+          fi
+          sort -s -k1,1 "$machos" | while IFS= read -r line; do
+            codesign --force --sign "$identity" $flags "${line#? }"
+          done
+          touch "$TARGET_TEMP_DIR/embed-runtime.reseal"
+          printf '%s' "$key" > "$stamp"
+    postBuildScripts:
+      - name: Reseal App
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          marker="$TARGET_TEMP_DIR/embed-runtime.reseal"
+          [ -f "$marker" ] || exit 0
+          identity="${EXPANDED_CODE_SIGN_IDENTITY:--}"
+          if [ "$identity" = "-" ]; then
+            flags="--timestamp=none"
+          else
+            flags="--options runtime --timestamp"
+          fi
+          for f in "$BUILT_PRODUCTS_DIR/$CONTENTS_FOLDER_PATH/MacOS/"*.dylib; do
+            [ -f "$f" ] && codesign --force --sign "$identity" $flags "$f"
+          done
+          codesign --force --sign "$identity" $flags --entitlements "$SRCROOT/$CODE_SIGN_ENTITLEMENTS" "$BUILT_PRODUCTS_DIR/$CONTENTS_FOLDER_PATH/.."
+          rm -f "$marker"

@@ -1,0 +1,41 @@
+import ServiceManagement
+import SwiftUI
+
+struct MenuContent: View {
+    @ObservedObject var server: ServerService
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+
+    var body: some View {
+        Text(server.statusText)
+        Button("Open Kingfisher") { NSWorkspace.shared.open(server.webURL) }
+            .disabled(server.state != .running)
+        Divider()
+        if server.canStart {
+            Button("Start Server") { server.start() }
+        } else {
+            Button("Stop Server") { Task { await server.stop() } }
+                .disabled(server.state == .stopping)
+        }
+        Button("Show Logs") { showLogs() }
+        Toggle("Launch at Login", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
+        Divider()
+        Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+        Button("Quit Kingfisher Server") { NSApp.terminate(nil) }
+            .keyboardShortcut("q")
+    }
+
+    private func showLogs() {
+        if FileManager.default.fileExists(atPath: server.logURL.path) {
+            NSWorkspace.shared.open(server.logURL)
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting([AppPaths.logs])
+        }
+    }
+
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {}
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+}

@@ -1,0 +1,6 @@
+*.xcodeproj
+build/
+DerivedData/
+Binaries/
+Signing/Local.xcconfig
+.DS_Store
