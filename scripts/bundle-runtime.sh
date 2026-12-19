@@ -9,6 +9,7 @@ out="$repo/Binaries/bundle"
 manifest="$repo/build/bundle-manifest.tsv"
 server="$repo/Binaries/kingfisher-server"
 [ -x "$server" ] && [ -x "$pgc" ] && [ -f "$siloffmpeg" ] || { echo "missing kingfisher-server, postgresql@18 or $siloffmpeg" >&2; exit 1; }
+[ -f "$repo/Binaries/server-build.json" ] || { echo "missing Binaries/server-build.json, run scripts/build-binaries.sh server" >&2; exit 1; }
 
 rm -rf "$out"
 mkdir -p "$out/Helpers" "$out/Frameworks" "$(dirname "$manifest")"
@@ -88,6 +89,8 @@ vmods="$(echo "$brew"/opt/vips/lib/vips-modules-*)"
 vmo="$out/Resources/vips/lib/$(basename "$vmods")"
 mkdir -p "$vmo"
 cp "$server" "$out/Helpers/kingfisher-server"
+mkdir -p "$out/Resources"
+cp "$repo/Binaries/server-build.json" "$out/Resources/server-build.json"
 cp "$vmods/vips-heif.dylib" "$vmo/"
 relocate "$out/Frameworks" "$out/Helpers/kingfisher-server" "$server" "$vmo/vips-heif.dylib" "$(realpath "$vmods/vips-heif.dylib")"
 

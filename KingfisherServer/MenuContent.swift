@@ -11,12 +11,18 @@ struct MenuContent: View {
             .disabled(server.state != .running)
         Divider()
         if server.canStart {
-            Button("Start Server") { server.start() }
+            if server.backupFailed {
+                Button("Retry Backup") { server.start() }
+                Button("Start Without Backup") { server.start(skipBackup: true) }
+            } else {
+                Button("Start Server") { server.start() }
+            }
         } else {
             Button("Stop Server") { Task { await server.stop() } }
                 .disabled(server.state == .stopping)
         }
         Button("Show Logs") { showLogs() }
+        Button("Show Backups") { showBackups() }
         Toggle("Launch at Login", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
         Divider()
         Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
@@ -30,6 +36,11 @@ struct MenuContent: View {
         } else {
             NSWorkspace.shared.activateFileViewerSelecting([AppPaths.logs])
         }
+    }
+
+    private func showBackups() {
+        try? AppPaths.makeDirectory(AppPaths.backups, mode: 0o700)
+        NSWorkspace.shared.open(AppPaths.backups)
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {

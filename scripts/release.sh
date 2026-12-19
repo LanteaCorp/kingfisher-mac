@@ -24,24 +24,43 @@ xcodebuild -project KingfisherServer.xcodeproj -scheme KingfisherServer -configu
   -derivedDataPath "$derived" \
   ${KINGFISHER_BINARIES_DIR:+KINGFISHER_BINARIES_DIR="$KINGFISHER_BINARIES_DIR"} \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$identity" DEVELOPMENT_TEAM="$team" \
-  OTHER_CODE_SIGN_FLAGS=--timestamp \
+  OTHER_CODE_SIGN_FLAGS=--timestamp CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
   build
 
 codesign --verify --deep --strict --verbose=2 "$app"
 spctl -a -t exec -vv "$app" || true
+
+dmg="build/Kingfisher Server.dmg"
+
+build_dmg() {
+  DEVELOPER_ID_APPLICATION="$identity" scripts/make-dmg.sh "$app" "$dmg"
+}
+
+if [ "${SKIP_NOTARIZE:-}" = "dmg-only" ]; then
+  build_dmg
+  echo "SKIP_NOTARIZE=dmg-only: built $dmg from the existing app without uploading"
+  exit 0
+fi
 
 if [ -n "${SKIP_NOTARIZE:-}" ]; then
   echo "SKIP_NOTARIZE set: built and verified $app"
   exit 0
 fi
 
-version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")"
 submit_zip="$derived/KingfisherServer-submit.zip"
-final_zip="build/Kingfisher-Server-$version.zip"
+
+notarize() {
+  xcrun notarytool submit "$1" --keychain-profile "$profile" --wait | tee "$derived/notary.log"
+  grep -q "status: Accepted" "$derived/notary.log" || { echo "error: notarisation was not accepted; see xcrun notarytool log <id>" >&2; exit 1; }
+}
 
 ditto -c -k --keepParent "$app" "$submit_zip"
-xcrun notarytool submit "$submit_zip" --keychain-profile "$profile" --wait
+notarize "$submit_zip"
 xcrun stapler staple "$app"
-rm -f "$final_zip"
-ditto -c -k --keepParent "$app" "$final_zip"
-echo "Release ready: $final_zip"
+
+build_dmg
+notarize "$dmg"
+xcrun stapler staple "$dmg"
+spctl -a -t open --context context:primary-signature -vv "$dmg"
+xcrun stapler validate "$dmg"
+echo "Release ready: $dmg"

@@ -3,7 +3,7 @@ import os
 import Security
 
 enum ServiceState: Equatable {
-    case stopped, starting, running, stopping
+    case stopped, starting, backingUp, running, stopping
     case failed(String)
 }
 
@@ -12,6 +12,7 @@ final class ServerService: ObservableObject {
     static let shared = ServerService()
 
     @Published private(set) var state: ServiceState = .stopped
+    @Published private(set) var backupFailed = false
 
     private let log = LogFile(name: "server")
     private let postgresLog = LogFile(name: "postgres")
@@ -35,6 +36,7 @@ final class ServerService: ObservableObject {
         switch state {
         case .stopped: "Stopped"
         case .starting: "Starting\u{2026}"
+        case .backingUp: "Backing up database before update\u{2026}"
         case .running: "Kingfisher is running"
         case .stopping: "Stopping\u{2026}"
         case .failed(let reason): "Failed: \(reason)"
@@ -48,11 +50,12 @@ final class ServerService: ObservableObject {
         }
     }
 
-    func start() {
+    func start(skipBackup: Bool = false) {
         guard canStart else { return }
         stopRequested = false
+        backupFailed = false
         setState(.starting)
-        runTask = Task { await run() }
+        runTask = Task { await run(skipBackup: skipBackup) }
     }
 
     func stop() async {
@@ -142,9 +145,9 @@ final class ServerService: ObservableObject {
         }
     }
 
-    private func run() async {
+    private func run(skipBackup: Bool) async {
         do {
-            try await bringUp()
+            try await bringUp(skipBackup: skipBackup)
         } catch {
             guard !stopRequested else { return }
             fail(error.localizedDescription)
@@ -156,7 +159,55 @@ final class ServerService: ObservableObject {
         if stopRequested { throw CancellationError() }
     }
 
-    private func bringUp() async throws {
+    private func backUp(from previous: ServerBuild?, to bundled: ServerBuild, pgBin: URL, env: [String: String]) async throws {
+        let fm = FileManager.default
+        let run = AppPaths.postgresRun
+        let name = Backups.fileName(from: previous, to: bundled)
+        let final = AppPaths.backups.appendingPathComponent(name)
+        let partial = AppPaths.backups.appendingPathComponent(name + ".partial")
+        func failed(_ reason: String) -> ServiceError {
+            backupFailed = true
+            return ServiceError("Backup before update failed: \(reason)")
+        }
+        do {
+            try AppPaths.makeDirectory(AppPaths.backups, mode: 0o700)
+        } catch {
+            throw failed(error.localizedDescription)
+        }
+        let required = Backups.diskSize(of: AppPaths.postgresData)
+        if let free = Backups.freeBytes(), free < required {
+            let format = { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+            throw failed("not enough free disk space (\(format(free)) free, \(format(required)) needed)")
+        }
+        guard fm.createFile(atPath: partial.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
+            throw failed("could not create \(partial.path)")
+        }
+        let result = await tools.run(
+            pgBin.appendingPathComponent("pg_dump"),
+            ["-Fc", "-h", run.path, "-p", "5432", "-U", "kingfisher", "-d", "kingfisher", "-f", partial.path],
+            environment: env, log: postgresLog)
+        if stopRequested {
+            try? fm.removeItem(at: partial)
+            throw CancellationError()
+        }
+        guard result.status == 0 else {
+            try? fm.removeItem(at: partial)
+            let last = result.output.split(separator: "\n").last.map { ": \($0)" } ?? ""
+            throw failed("pg_dump exited with code \(result.status)\(last)")
+        }
+        do {
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: partial.path)
+            try fm.moveItem(at: partial, to: final)
+        } catch {
+            try? fm.removeItem(at: partial)
+            throw failed(error.localizedDescription)
+        }
+        let size = (try? final.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) } ?? 0
+        log.note("backup: \(final.path) (\(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)))")
+        Backups.prune()
+    }
+
+    private func bringUp(skipBackup: Bool) async throws {
         guard let serverBinary = AppPaths.helper("kingfisher-server") else {
             throw ServiceError("Server binary not bundled")
         }
@@ -164,6 +215,11 @@ final class ServerService: ObservableObject {
             throw ServiceError("PostgreSQL 18 not found. Install it with: brew install postgresql@18")
         }
         guard Self.portAvailable(port) else { throw ServiceError("Port \(port) is in use") }
+        let bundled = ServerBuild.bundled()
+        let previous = ServerBuild.recorded()
+        if let previous, bundled != previous, bundled.isOlder(than: previous) {
+            throw ServiceError("This data was last used by a newer Kingfisher (\(previous.label)). Install that version or a newer one.")
+        }
         let fm = FileManager.default
         let data = AppPaths.postgresData
         let run = AppPaths.postgresRun
@@ -179,7 +235,8 @@ final class ServerService: ObservableObject {
         env["LC_ALL"] = "en_US.UTF-8"
         let pg = postgresLog
 
-        if !fm.fileExists(atPath: data.appendingPathComponent("PG_VERSION").path) {
+        let freshCluster = !fm.fileExists(atPath: data.appendingPathComponent("PG_VERSION").path)
+        if freshCluster {
             let result = await tools.run(
                 pgBin.appendingPathComponent("initdb"),
                 ["-D", data.path, "-U", "kingfisher", "--encoding=UTF8", "--locale=en_US.UTF-8",
@@ -228,6 +285,22 @@ final class ServerService: ObservableObject {
             throw ServiceError("Could not create the kingfisher database")
         }
 
+        var backedUp = false
+        if previous != bundled {
+            log.note("update: \(previous?.label ?? "none") -> \(bundled.label)")
+            if !freshCluster {
+                if skipBackup {
+                    log.note("backup skipped by request")
+                } else {
+                    setState(.backingUp)
+                    try await backUp(from: previous, to: bundled, pgBin: pgBin, env: env)
+                    backedUp = true
+                    setState(.starting)
+                }
+            }
+            try ServerBuild.record(bundled)
+        }
+
         let secret = try secretKey()
         let port = self.port
         var serverEnv = AppPaths.environment(
@@ -236,6 +309,7 @@ final class ServerService: ObservableObject {
         serverEnv["DATABASE_URL"] = databaseURL(socketDirectory: run.path)
         serverEnv["SECRET_KEY"] = secret
         serverEnv["PORT"] = String(port)
+        if backedUp { serverEnv["SILO_SKIP_BACKUP_BEFORE_MIGRATE"] = "true" }
         if let vips = AppPaths.bundledResource("vips") { serverEnv["VIPSHOME"] = vips.path }
         if let ffmpeg = AppPaths.bundledResource("ffmpeg/bin/ffmpeg") { serverEnv["SILO_FFMPEG_PATH"] = ffmpeg.path }
         serverEnv["TMPDIR"] = serverDir.appendingPathComponent("tmp").path + "/"

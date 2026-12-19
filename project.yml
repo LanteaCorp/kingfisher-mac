@@ -2,7 +2,7 @@ name: KingfisherServer
 options:
   bundleIdPrefix: com.lanteacorp.kingfisher
   deploymentTarget:
-    macOS: "26.0"
+    macOS: "27.2"
   createIntermediateGroups: true
   generateEmptyDirectories: true
 
@@ -38,7 +38,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Kingfisher Server
-        MARKETING_VERSION: "0.1.0"
+        MARKETING_VERSION: "27.01.001"
         CURRENT_PROJECT_VERSION: 1
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -58,12 +58,13 @@ targets:
           if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$key" ] && [ -z "$(find "$src" -newer "$stamp" -print -quit 2>/dev/null)" ]; then
             exit 0
           fi
-          rm -rf "$contents/Helpers" "$contents/Frameworks" "$contents/Resources/vips" "$contents/Resources/postgres" "$contents/Resources/ffmpeg" "$contents/Resources/etc" "$contents/Resources/licenses"
+          rm -rf "$contents/Helpers" "$contents/Frameworks" "$contents/Resources/vips" "$contents/Resources/postgres" "$contents/Resources/ffmpeg" "$contents/Resources/etc" "$contents/Resources/licenses" "$contents/Resources/server-build.json"
           mkdir -p "$contents/Helpers"
           if [ -d "$src/bundle" ]; then
             ditto "$src/bundle" "$contents"
           elif [ -f "$src/kingfisher-server" ]; then
             cp -f "$src/kingfisher-server" "$contents/Helpers/kingfisher-server"
+            [ ! -f "$src/server-build.json" ] || cp -f "$src/server-build.json" "$contents/Resources/"
           fi
           machos="$TARGET_TEMP_DIR/embed-runtime.list"
           : > "$machos"

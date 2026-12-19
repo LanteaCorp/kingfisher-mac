@@ -22,6 +22,12 @@ build_server() {
     export CGO_CFLAGS="-I$repo/build/vips-compat ${CGO_CFLAGS:-}"
   fi
   export CGO_ENABLED=1
+  local min
+  min="$(sed -n 's/^ *macOS: "\(.*\)"/\1/p' "$repo/project.yml")"
+  export MACOSX_DEPLOYMENT_TARGET="$min"
+  export CGO_CFLAGS="${CGO_CFLAGS:-} -O2 -g -mmacosx-version-min=$min"
+  export CGO_CXXFLAGS="${CGO_CXXFLAGS:-} -O2 -g -mmacosx-version-min=$min"
+  export CGO_LDFLAGS="${CGO_LDFLAGS:-} -O2 -g -mmacosx-version-min=$min"
   local pv
   pv="$(sed -n 's/.*"packageManager": *"pnpm@\([^"]*\)".*/\1/p' "$server/web/package.json")"
   mkdir -p "$repo/build/pnpm-shim"
@@ -30,6 +36,12 @@ build_server() {
   export PATH="$repo/build/pnpm-shim:$PATH"
   make -C "$server" build GO_LDFLAGS='-s -w -X $(BUILDINFO_PKG).revisionOverride=$(BUILD_REVISION) -X $(BUILDINFO_PKG).dirtyOverride=$(BUILD_DIRTY) -X $(BUILDINFO_PKG).buildNumberOverride=$(BUILD_NUMBER) -X $(BUILDINFO_PKG).builtAtOverride=$(BUILD_DATE)'
   mv "$server/silo" "$out/kingfisher-server"
+  local rev dirty=false migration
+  rev="$(git -C "$server" rev-parse HEAD)"
+  [ -z "$(git -C "$server" status --porcelain)" ] || dirty=true
+  migration="$(ls "$server/migrations/sql" | sed -n 's/^\([0-9][0-9]*\)_.*\.sql$/\1/p' | awk '{ sub(/^0+/, ""); if ($0 == "") $0 = "0"; print length($0), $0 }' | sort -k1,1n -k2,2 | tail -1 | cut -d' ' -f2)"
+  printf '{\n  "revision": "%s",\n  "dirty": %s,\n  "latestMigration": "%s",\n  "builtAt": "%s"\n}\n' \
+    "$rev" "$dirty" "$migration" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/server-build.json"
 }
 
 case "$target" in

@@ -1,6 +1,6 @@
 # Kingfisher Server (macOS)
 
-Menu-bar app that runs the Kingfisher server and its private PostgreSQL 18 instance as child processes. It has no window and no Dock icon; everything is in the menu: status, Open Kingfisher, Start/Stop Server, Show Logs, Launch at Login and Quit. The server starts when the app opens.
+Menu-bar app that runs the Kingfisher server and its private PostgreSQL 18 instance as child processes. It has no window and no Dock icon; everything is in the menu: status, Open Kingfisher, Start/Stop Server, Show Logs, Show Backups, Launch at Login and Quit. The server starts when the app opens.
 
 ## Build
 
@@ -27,6 +27,47 @@ Hidden defaults:
 
 `autoStartServer` defaults to true and `port` to 8080.
 
+## Updates and backups
+
+The first time a new build starts against existing data, the app backs up the database before the server runs its migrations. Once PostgreSQL is up, it writes `~/Library/Application Support/Kingfisher/backups/pre-update-<date>-<old>-to-<new>.dump` (a `pg_dump` custom-format file, private to your user), keeps the three newest and deletes older ones, and then records the build in `last-run.json` next to it. A fresh install has nothing to back up. Show Backups in the menu opens the folder.
+
+If the backup fails, for example because the disk is too full, the server does not start. The menu then offers Retry Backup and Start Without Backup. The server also refuses to start when an older app meets data last used by a newer one, because the older server cannot read a newer database; install the newer app instead.
+
+The backup holds the database only. It does not include the secret key (`secret-key`) or artwork (`server/artwork`). An update does not change either, but copy them separately if you want a complete backup. The server also keeps its own backups (Admin > Backups, nightly, including uploaded artwork); those are a different set, taken on a schedule rather than before an update.
+
+To undo an update, restore the backup with the older app:
+
+1. Quit Kingfisher Server and copy the backup you will restore to another folder, because only the three newest are kept.
+2. Put the older app back in Applications, but do not open it yet.
+3. Start only PostgreSQL from the older app, restore the database, and stop PostgreSQL again. Replace `<file>` with the backup you want:
+
+       app="/Applications/Kingfisher Server.app/Contents/Resources/postgres/bin"
+       base="$HOME/Library/Application Support/Kingfisher/postgres"
+       export LC_ALL=en_US.UTF-8
+       "$app/pg_ctl" start -w -D "$base/data" -o "-c listen_addresses= -c unix_socket_directories='$base/run' -c port=5432"
+       "$app/pg_restore" --create --clean --if-exists --no-owner -h "$base/run" -U kingfisher -d postgres "$HOME/Library/Application Support/Kingfisher/backups/<file>"
+       "$app/pg_ctl" stop -D "$base/data" -m fast
+
+   The bundle has no `psql` or `dropdb`, so `--create --clean` connected to the `postgres` database drops the `kingfisher` database, including anything the newer version added, and recreates it from the backup.
+4. Delete `last-run.json`. It names the newer build, so the older app would otherwise refuse the data. Without it the older app treats the data as unrecorded, takes a fresh backup and starts.
+5. Open the older app.
+
+## Moving from Silo in Docker
+
+`scripts/migrate-from-silo.sh` moves a Silo server that runs in Docker on the same Mac (the single-container image or separate Silo and PostgreSQL containers; local artwork storage) into the app. Copy that one file to the Mac and install the app in `/Applications`, but do not open it yet:
+
+    ./migrate-from-silo.sh                 # checks only, changes nothing
+    ./migrate-from-silo.sh migrate         # stops Silo, then copies database, artwork and SECRET_KEY
+    ./migrate-from-silo.sh rollback        # starts the Silo containers again
+
+In the single-container image the script first stops only the server inside the container, copies the data from the PostgreSQL that is still running there, and then stops the container. Stop Watchtower or a similar updater before migrating; the script refuses while one runs.
+
+Add `--map /container/path=/host/path` when a library folder is not on a bind mount, for example a network share that Docker mounts itself, and `--replace-existing` to move existing Kingfisher data aside. The Silo containers and their files are left as they are. The database dump stays in `~/Kingfisher-migration`; it holds all accounts, so keep it private. If a run fails, it prints the one `docker` command that brings Silo back. Anything changed in Kingfisher after the move is not in Silo after a rollback.
+
+On a network share (SMB) macOS lists accented names with separate accents and then opens only those, while Silo stored the combined form. The script therefore rewrites the paths on such a share to the Mac's spelling, so scans find the same files; paths on local drives and all titles stay as they are.
+
+The app answers on port 8080 unless the `port` default is set; the script prints the command that keeps Silo's port. Jellyfin and Audiobookshelf apps always use 8096 and 13378.
+
 ## Release
 
 Signing and notarisation need a Developer ID certificate, which the repo does not create. Once, you:
@@ -36,4 +77,6 @@ Signing and notarisation need a Developer ID certificate, which the repo does no
 
 No App ID registration is needed: the app uses no capabilities or provisioning profile, and its entitlements file is empty (hardened runtime needs none for the app, the Go binary, PostgreSQL, libvips modules or ffmpeg).
 
-Then run `scripts/release.sh`. It builds Release, signs every nested binary and the app with hardened runtime, verifies, notarises, staples and writes `build/Kingfisher-Server-<version>.zip`. Environment overrides: `DEVELOPER_ID_APPLICATION` (identity name), `NOTARY_PROFILE`, `KINGFISHER_BINARIES_DIR`, and `SKIP_NOTARIZE=1` to stop after verification.
+Then run `scripts/release.sh`. It builds Release, signs every nested binary and the app with hardened runtime, verifies, notarises and staples the app, packs it into a branded drag-and-drop disk image with `scripts/make-dmg.sh`, then signs, notarises and staples the image and writes `build/Kingfisher Server.dmg` (no version in the name; keep dated copies yourself). Environment overrides: `DEVELOPER_ID_APPLICATION` (identity name), `NOTARY_PROFILE`, `KINGFISHER_BINARIES_DIR`, `SKIP_NOTARIZE=1` to stop after verification, and `SKIP_NOTARIZE=dmg-only` to build the unnotarised image from the existing app in `build/release` without uploading anything.
+
+`scripts/make-dmg.sh <app> <output.dmg>` can also be run on its own. It lays out the image window by scripting Finder, so the first run makes macOS ask once to allow the calling app (Terminal, Claude, ...) to control Finder; allow it in System Settings > Privacy & Security > Automation. The script fails with a message naming this if the permission is denied. The window background is generated into `Packaging/` by `kingfisher-resources/Images/Scripts/generate_assets.py`.

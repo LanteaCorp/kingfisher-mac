@@ -11,6 +11,8 @@ enum AppPaths {
     static let postgresRun = postgres.appendingPathComponent("run")
     static let serverDir = root.appendingPathComponent("server")
     static let secretKey = root.appendingPathComponent("secret-key")
+    static let backups = root.appendingPathComponent("backups")
+    static let lastRun = root.appendingPathComponent("last-run.json")
 
     static var contents: URL { Bundle.main.bundleURL.appendingPathComponent("Contents") }
 
