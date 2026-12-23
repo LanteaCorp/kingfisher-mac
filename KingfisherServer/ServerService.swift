@@ -16,7 +16,7 @@ final class ServerService: ObservableObject {
 
     private let log = LogFile(name: "server")
     private let postgresLog = LogFile(name: "postgres")
-    private let logger = Logger(subsystem: "com.lanteacorp.kingfisher.server", category: "state")
+    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "state")
     private let tools = ToolRunner()
     private var child: ChildProcess?
     private var postgres: ChildProcess?
@@ -37,7 +37,7 @@ final class ServerService: ObservableObject {
         case .stopped: "Stopped"
         case .starting: "Starting\u{2026}"
         case .backingUp: "Backing up database before update\u{2026}"
-        case .running: "Kingfisher is running"
+        case .running: "\(Brand.name) is running"
         case .stopping: "Stopping\u{2026}"
         case .failed(let reason): "Failed: \(reason)"
         }
@@ -184,7 +184,7 @@ final class ServerService: ObservableObject {
         }
         let result = await tools.run(
             pgBin.appendingPathComponent("pg_dump"),
-            ["-Fc", "-h", run.path, "-p", "5432", "-U", "kingfisher", "-d", "kingfisher", "-f", partial.path],
+            ["-Fc", "-h", run.path, "-p", "5432", "-U", Brand.slug, "-d", Brand.slug, "-f", partial.path],
             environment: env, log: postgresLog)
         if stopRequested {
             try? fm.removeItem(at: partial)
@@ -208,7 +208,7 @@ final class ServerService: ObservableObject {
     }
 
     private func bringUp(skipBackup: Bool) async throws {
-        guard let serverBinary = AppPaths.helper("kingfisher-server") else {
+        guard let serverBinary = AppPaths.helper("\(Brand.slug)-server") else {
             throw ServiceError("Server binary not bundled")
         }
         guard let pgBin = AppPaths.postgresBin() else {
@@ -218,7 +218,7 @@ final class ServerService: ObservableObject {
         let bundled = ServerBuild.bundled()
         let previous = ServerBuild.recorded()
         if let previous, bundled != previous, bundled.isOlder(than: previous) {
-            throw ServiceError("This data was last used by a newer Kingfisher (\(previous.label)). Install that version or a newer one.")
+            throw ServiceError("This data was last used by a newer \(Brand.name) (\(previous.label)). Install that version or a newer one.")
         }
         let fm = FileManager.default
         let data = AppPaths.postgresData
@@ -239,7 +239,7 @@ final class ServerService: ObservableObject {
         if freshCluster {
             let result = await tools.run(
                 pgBin.appendingPathComponent("initdb"),
-                ["-D", data.path, "-U", "kingfisher", "--encoding=UTF8", "--locale=en_US.UTF-8",
+                ["-D", data.path, "-U", Brand.slug, "--encoding=UTF8", "--locale=en_US.UTF-8",
                  "--auth-local=trust", "--auth-host=scram-sha-256"],
                 environment: env, log: pg)
             try checkStop()
@@ -272,17 +272,17 @@ final class ServerService: ObservableObject {
         while Date() < deadline {
             try checkStop()
             guard postgresProcess.isRunning else { throw ServiceError("PostgreSQL exited during startup, see the PostgreSQL log") }
-            let result = await tools.run(isReady, ["-h", run.path, "-p", "5432", "-U", "kingfisher"], environment: env, log: pg)
+            let result = await tools.run(isReady, ["-h", run.path, "-p", "5432", "-U", Brand.slug], environment: env, log: pg)
             if result.status == 0 { ready = true; break }
             try? await Task.sleep(for: .milliseconds(500))
         }
         try checkStop()
         guard ready else { throw ServiceError("PostgreSQL did not become ready within 60 seconds") }
 
-        let created = await tools.run(pgBin.appendingPathComponent("createdb"), ["-h", run.path, "-U", "kingfisher", "kingfisher"], environment: env, log: pg)
+        let created = await tools.run(pgBin.appendingPathComponent("createdb"), ["-h", run.path, "-U", Brand.slug, Brand.slug], environment: env, log: pg)
         try checkStop()
         guard created.status == 0 || created.output.contains("already exists") else {
-            throw ServiceError("Could not create the kingfisher database")
+            throw ServiceError("Could not create the \(Brand.slug) database")
         }
 
         var backedUp = false
@@ -329,7 +329,7 @@ final class ServerService: ObservableObject {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
         let host = socketDirectory.addingPercentEncoding(withAllowedCharacters: allowed) ?? socketDirectory
-        return "postgres://kingfisher@/kingfisher?host=\(host)&port=5432&sslmode=disable"
+        return "postgres://\(Brand.slug)@/\(Brand.slug)?host=\(host)&port=5432&sslmode=disable"
     }
 
     private func secretKey() throws -> String {

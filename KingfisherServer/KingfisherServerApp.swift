@@ -8,8 +8,8 @@ struct KingfisherServerApp: App {
         MenuBarExtra {
             MenuContent(server: ServerService.shared)
         } label: {
-            if NSImage(named: "MenuBarIcon") != nil {
-                Image("MenuBarIcon").renderingMode(.template)
+            if NSImage(named: Brand.menuBarIcon) != nil {
+                Image(Brand.menuBarIcon).renderingMode(.template)
             } else {
                 Image(systemName: "server.rack")
             }

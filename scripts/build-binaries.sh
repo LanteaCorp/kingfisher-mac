@@ -3,12 +3,13 @@ set -euo pipefail
 
 target="${1:-server}"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-server="$(cd "${KINGFISHER_SERVER_DIR:-$repo/../kingfisher-server}" && pwd)"
+server="$(cd "${KINGFISHER_SERVER_DIR:-$repo/../silo-server}" && pwd)"
 out="$repo/Binaries"
 mkdir -p "$out"
+. "$repo/scripts/brand.sh"
 
 build_node() {
-  make -C "$server" build-node-darwin NODE_DARWIN_OUT="$out/kingfisher-node"
+  make -C "$server" build-node-darwin NODE_DARWIN_OUT="$out/node"
 }
 
 build_server() {
@@ -23,7 +24,7 @@ build_server() {
   fi
   export CGO_ENABLED=1
   local min
-  min="$(sed -n 's/^ *macOS: "\(.*\)"/\1/p' "$repo/project.yml")"
+  min="$(brand_setting MACOSX_DEPLOYMENT_TARGET)"
   export MACOSX_DEPLOYMENT_TARGET="$min"
   export CGO_CFLAGS="${CGO_CFLAGS:-} -O2 -g -mmacosx-version-min=$min"
   export CGO_CXXFLAGS="${CGO_CXXFLAGS:-} -O2 -g -mmacosx-version-min=$min"
@@ -35,7 +36,7 @@ build_server() {
   chmod +x "$repo/build/pnpm-shim/pnpm"
   export PATH="$repo/build/pnpm-shim:$PATH"
   make -C "$server" build GO_LDFLAGS='-s -w -X $(BUILDINFO_PKG).revisionOverride=$(BUILD_REVISION) -X $(BUILDINFO_PKG).dirtyOverride=$(BUILD_DIRTY) -X $(BUILDINFO_PKG).buildNumberOverride=$(BUILD_NUMBER) -X $(BUILDINFO_PKG).builtAtOverride=$(BUILD_DATE)'
-  mv "$server/silo" "$out/kingfisher-server"
+  mv "$server/silo" "$out/server"
   local rev dirty=false migration
   rev="$(git -C "$server" rev-parse HEAD)"
   [ -z "$(git -C "$server" status --porcelain)" ] || dirty=true
@@ -51,11 +52,11 @@ case "$target" in
   *) echo "usage: $0 [node|server|all]" >&2; exit 2 ;;
 esac
 
-for b in kingfisher-node kingfisher-server; do
+for b in node server; do
   [ -f "$out/$b" ] || continue
   ls -lh "$out/$b" | awk '{print $5, $9}'
   file "$out/$b"
-  if [ "$b" = kingfisher-server ]; then
+  if [ "$b" = server ]; then
     otool -L "$out/$b" | tail -n +2 | awk '{print $1}' | grep -vE '^(/usr/lib|/System)' || true
   fi
 done

@@ -1,0 +1,165 @@
+name: Build macOS app
+
+on:
+  workflow_dispatch:
+    inputs:
+      brand:
+        description: Brand file in Brand/ (without .xcconfig)
+        type: string
+        default: silo
+      server_repository:
+        description: Server source repository
+        type: string
+        default: Silo-Server/silo-server
+      server_ref:
+        description: Server branch, tag or commit
+        type: string
+        default: main
+      runner:
+        description: macOS runner; the app cannot run on anything older than this
+        type: string
+        default: macos-15
+  workflow_call:
+    inputs:
+      brand:
+        type: string
+        default: silo
+      server_repository:
+        type: string
+        default: Silo-Server/silo-server
+      server_ref:
+        type: string
+        default: main
+      runner:
+        type: string
+        default: macos-15
+    secrets:
+      MACOS_CERTIFICATE_P12:
+        required: false
+      MACOS_CERTIFICATE_PASSWORD:
+        required: false
+      NOTARY_API_KEY_P8:
+        required: false
+      NOTARY_KEY_ID:
+        required: false
+      NOTARY_ISSUER_ID:
+        required: false
+
+env:
+  GOPROXY: https://proxy.golang.org,direct
+  GOPRIVATE: github.com/Silo-Server/*
+  GONOSUMDB: github.com/Silo-Server/*
+  GOWORK: off
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ inputs.brand }} app (arm64)
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+    env:
+      BRAND: ${{ inputs.brand }}
+      KINGFISHER_SERVER_DIR: ${{ github.workspace }}/server
+      SIGNED: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.NOTARY_API_KEY_P8 != '' }}
+
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository || github.repository }}
+          ref: ${{ job.workflow_sha || github.sha }}
+          path: app
+          persist-credentials: false
+
+      - name: Checkout server
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.server_repository }}
+          ref: ${{ inputs.server_ref }}
+          path: server
+          persist-credentials: false
+
+      - name: Install native dependencies
+        run: brew install pkgconf vips libarchive postgresql@18 pgvector xcodegen
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '>=1.27 <1.28'
+          check-latest: true
+          cache: true
+          cache-dependency-path: server/go.sum
+
+      - name: Build server
+        working-directory: app
+        run: scripts/build-binaries.sh server
+
+      - name: Bundle runtime
+        working-directory: app
+        run: scripts/bundle-runtime.sh
+
+      - name: Collect third-party notices
+        working-directory: app
+        run: scripts/third-party-notices.sh
+
+      - name: Import signing certificate and notary key
+        if: env.SIGNED == 'true'
+        env:
+          CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          API_KEY_P8: ${{ secrets.NOTARY_API_KEY_P8 }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          printf '%s' "$CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          printf '%s' "$API_KEY_P8" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$RUNNER_TEMP/certificate.p12"
+
+      - name: Build, sign and notarise
+        if: env.SIGNED == 'true'
+        working-directory: app
+        env:
+          NOTARY_KEY: ${{ runner.temp }}/notary.p8
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: scripts/release.sh
+
+      - name: Build ad-hoc signed
+        if: env.SIGNED != 'true'
+        working-directory: app
+        run: |
+          name="$(sed -n 's/^BRAND_NAME *= *//p' "Brand/$BRAND.xcconfig")"
+          xcodegen generate
+          xcodebuild -project KingfisherServer.xcodeproj -scheme KingfisherServer -configuration Release \
+            -derivedDataPath build/release -xcconfig "Brand/$BRAND.xcconfig" CODE_SIGN_IDENTITY=- build
+          app="build/release/Build/Products/Release/$name Server.app"
+          codesign --verify --deep --strict "$app"
+          scripts/make-dmg.sh "$app" "build/$name Server.dmg"
+
+      - name: Remove signing material
+        if: always() && env.SIGNED == 'true'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"
+
+      - name: Upload disk image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.brand }}-server-macos-arm64
+          path: app/build/*.dmg
+          if-no-files-found: error
+          retention-days: 14

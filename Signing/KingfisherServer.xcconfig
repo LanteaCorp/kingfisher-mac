@@ -1,4 +1,6 @@
-KINGFISHER_SERVER_BUNDLE_ID = com.lanteacorp.kingfisher.server
+#include "../Brand/kingfisher.xcconfig"
+
+KINGFISHER_SERVER_BUNDLE_ID = $(BRAND_BUNDLE_ID)
 KINGFISHER_SERVER_ENTITLEMENTS = KingfisherServer.entitlements
 
 PRODUCT_BUNDLE_IDENTIFIER = $(KINGFISHER_SERVER_BUNDLE_ID)

@@ -1,0 +1,9 @@
+BRAND_NAME = Kingfisher
+BRAND_SLUG = kingfisher
+BRAND_BUNDLE_ID = com.lanteacorp.kingfisher.server
+BRAND_COPYRIGHT = LanteaCorp, a Lantea LLC company
+BRAND_APPICON = AppIcon
+BRAND_MENUBAR_ICON = MenuBarIcon
+BRAND_DMG_BACKGROUND = Packaging/dmg-background
+MACOSX_DEPLOYMENT_TARGET = 27.2
+EXCLUDED_SOURCE_FILE_NAMES =

@@ -7,15 +7,18 @@ if [ $# -ne 2 ]; then
 fi
 
 cd "$(dirname "$0")/.."
+repo="$PWD"
+. scripts/brand.sh
 
 app="$1"
 out="$2"
-volname="Kingfisher Server"
+volname="$brand_name Server"
+background="$(brand_setting BRAND_DMG_BACKGROUND)"
 appname="$(basename "$app")"
 
 [ -d "$app" ] || { echo "error: $app not found" >&2; exit 1; }
 
-work="$(mktemp -d "${TMPDIR:-/tmp}/kingfisher-dmg.XXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/$brand_slug-dmg.XXXXXX")"
 mount="$work/mnt"
 rw="$work/rw.dmg"
 attached=0
@@ -28,7 +31,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-tiffutil -cathidpicheck Packaging/dmg-background.png Packaging/dmg-background@2x.png -out "$work/background.tiff"
+if [ -n "$background" ]; then
+  tiffutil -cathidpicheck "$background.png" "$background@2x.png" -out "$work/background.tiff"
+fi
 
 size_mb=$(( $(du -sm "$app" | awk '{print $1}') + 80 ))
 hdiutil create -size "${size_mb}m" -fs HFS+ -volname "$volname" -type UDIF -layout NONE -ov "$rw" >/dev/null
@@ -38,8 +43,12 @@ attached=1
 
 ditto "$app" "$mount/$appname"
 ln -s /Applications "$mount/Applications"
-mkdir "$mount/.background"
-cp "$work/background.tiff" "$mount/.background/background.tiff"
+set_background=""
+if [ -n "$background" ]; then
+  mkdir "$mount/.background"
+  cp "$work/background.tiff" "$mount/.background/background.tiff"
+  set_background="set background picture of opts to (POSIX file \"$mount/.background/background.tiff\") as alias"
+fi
 
 set +e
 osa_err="$(osascript 2>&1 <<OSA
@@ -55,7 +64,7 @@ tell application "Finder"
   set arrangement of opts to not arranged
   set icon size of opts to 128
   set text size of opts to 13
-  set background picture of opts to (POSIX file "$mount/.background/background.tiff") as alias
+  $set_background
   set position of item "$appname" of d to {180, 230}
   set position of item "Applications" of d to {480, 230}
   update d without registering applications

@@ -4,9 +4,9 @@ Menu-bar app that runs the Kingfisher server and its private PostgreSQL 18 insta
 
 ## Build
 
-Requires Xcode 26+, XcodeGen, Go, Node with npx, and Homebrew with `vips`, `libarchive`, `postgresql@18` and `pgvector`. The built app needs none of them at runtime. The server source is expected at `../kingfisher-server` (override with `KINGFISHER_SERVER_DIR`).
+Requires Xcode 26+, XcodeGen, Go, Node with npx, and Homebrew with `vips`, `libarchive`, `postgresql@18` and `pgvector`. The built app needs none of them at runtime. The server source is expected at `../silo-server` (override with `KINGFISHER_SERVER_DIR`).
 
-1. `scripts/build-binaries.sh server` builds `Binaries/kingfisher-server` from the server checkout.
+1. `scripts/build-binaries.sh server` builds `Binaries/server` from the server checkout.
 2. `scripts/bundle-runtime.sh` builds `Binaries/bundle/`: the server relinked against bundled libraries, PostgreSQL with pgvector, and Silo FFmpeg (downloaded and checked against the SHA-256 pinned in the server source).
 3. `scripts/third-party-notices.sh` regenerates `THIRD_PARTY_NOTICES.md` and the bundled licence texts. Run it after every `bundle-runtime.sh`.
 4. `xcodegen generate`
@@ -15,6 +15,35 @@ Requires Xcode 26+, XcodeGen, Go, Node with npx, and Homebrew with `vips`, `liba
    `xcodebuild -project KingfisherServer.xcodeproj -scheme KingfisherServer -configuration Debug -derivedDataPath build build`
 
 Signing defaults live in `Signing/KingfisherServer.xcconfig`; copy `Signing/Local.xcconfig.sample` to `Signing/Local.xcconfig` to override them.
+
+## Building for another brand
+
+Everything brand-specific is in one file per brand, `Brand/<brand>.xcconfig`:
+
+| Key | Meaning |
+|---|---|
+| `BRAND_NAME` | Display name. The app is `<name> Server.app`; data is in `~/Library/Application Support/<name>`, logs in `~/Library/Logs/<name>`. |
+| `BRAND_SLUG` | Lower-case name for the helper binary (`<slug>-server`), PostgreSQL user and database, log prefix and notary profile (`<slug>-notary`). |
+| `BRAND_BUNDLE_ID`, `BRAND_COPYRIGHT` | Bundle identifier and copyright line. |
+| `BRAND_APPICON`, `BRAND_MENUBAR_ICON` | Asset catalog names. Empty means no app icon and an SF Symbol in the menu bar. |
+| `BRAND_DMG_BACKGROUND` | Path of the disk image background without `.png`; `@2x.png` must exist too. Empty means a plain window. |
+| `MACOSX_DEPLOYMENT_TARGET` | Oldest macOS the app declares. The bundled Homebrew libraries need at least the macOS of the Mac that built them. |
+| `EXCLUDED_SOURCE_FILE_NAMES` | Files left out of the build. |
+
+Kingfisher is the default. For another brand, set `BRAND` for the scripts and pass the brand file to `xcodebuild`:
+
+    BRAND=silo scripts/build-binaries.sh server
+    scripts/bundle-runtime.sh
+    BRAND=silo scripts/third-party-notices.sh
+    xcodegen generate
+    xcodebuild -project KingfisherServer.xcodeproj -scheme KingfisherServer -configuration Debug -derivedDataPath build/silo -xcconfig Brand/silo.xcconfig build
+    BRAND=silo scripts/release.sh
+
+The Silo brand has no artwork and leaves out `KingfisherServer/Assets.xcassets`, which holds Kingfisher's icons. To give a brand icons, add an asset catalog for it to the target's `sources` in `project.yml`, set `BRAND_APPICON` and `BRAND_MENUBAR_ICON` to the names in it, and list the other brands' catalogs in their `EXCLUDED_SOURCE_FILE_NAMES`. Put a disk image background in `Packaging/` and name it in `BRAND_DMG_BACKGROUND`.
+
+`scripts/migrate-from-silo.sh` is copied on its own, so it cannot read the brand file: change `BRAND_NAME`, `BRAND_SLUG` and `BRAND_BUNDLE_ID` at its top, or set them in the environment.
+
+The `Build macOS app` workflow (`.github/workflows/build.yml`) builds a disk image on GitHub from a server repository and ref, by hand or called from another workflow. It signs and notarises when the secrets `MACOS_CERTIFICATE_P12` (base64), `MACOS_CERTIFICATE_PASSWORD`, `NOTARY_API_KEY_P8` (base64), `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID` are set; otherwise the image is ad-hoc signed and not notarised.
 
 ## Run
 
@@ -77,6 +106,10 @@ Signing and notarisation need a Developer ID certificate, which the repo does no
 
 No App ID registration is needed: the app uses no capabilities or provisioning profile, and its entitlements file is empty (hardened runtime needs none for the app, the Go binary, PostgreSQL, libvips modules or ffmpeg).
 
-Then run `scripts/release.sh`. It builds Release, signs every nested binary and the app with hardened runtime, verifies, notarises and staples the app, packs it into a branded drag-and-drop disk image with `scripts/make-dmg.sh`, then signs, notarises and staples the image and writes `build/Kingfisher Server.dmg` (no version in the name; keep dated copies yourself). Environment overrides: `DEVELOPER_ID_APPLICATION` (identity name), `NOTARY_PROFILE`, `KINGFISHER_BINARIES_DIR`, `SKIP_NOTARIZE=1` to stop after verification, and `SKIP_NOTARIZE=dmg-only` to build the unnotarised image from the existing app in `build/release` without uploading anything.
+Then run `scripts/release.sh`. It builds Release, signs every nested binary and the app with hardened runtime, verifies, notarises and staples the app, packs it into a branded drag-and-drop disk image with `scripts/make-dmg.sh`, then signs, notarises and staples the image and writes `build/Kingfisher Server.dmg` (no version in the name; keep dated copies yourself). Environment overrides: `DEVELOPER_ID_APPLICATION` (identity name), `NOTARY_PROFILE`, `NOTARY_KEY` with `NOTARY_KEY_ID` and `NOTARY_ISSUER` (App Store Connect API key file instead of the profile), `KINGFISHER_BINARIES_DIR`, `SKIP_NOTARIZE=1` to stop after verification, and `SKIP_NOTARIZE=dmg-only` to build the unnotarised image from the existing app in `build/release` without uploading anything.
 
 `scripts/make-dmg.sh <app> <output.dmg>` can also be run on its own. It lays out the image window by scripting Finder, so the first run makes macOS ask once to allow the calling app (Terminal, Claude, ...) to control Finder; allow it in System Settings > Privacy & Security > Automation. The script fails with a message naming this if the permission is denied. The window background is generated into `Packaging/` by `kingfisher-resources/Images/Scripts/generate_assets.py`.
+
+## Licence
+
+`AGPL-3.0-or-later` ([LICENSE](LICENSE)) with the platform library additional permission in [PLATFORM-EXCEPTION.md](PLATFORM-EXCEPTION.md), the same terms as Silo Server. Copyright (C) 2026 LanteaCorp, a Lantea LLC company, and contributors. The licences of the bundled components are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -2,8 +2,8 @@
 
 Kingfisher Server for macOS bundles the programs and libraries below. Each is used under its own licence; the full licence texts ship inside the app in `Contents/Resources/licenses/<name>/`.
 
-- **Kingfisher server** (`Contents/Helpers/kingfisher-server`): AGPL-3.0-or-later, built on [Silo](https://github.com/Silo-Server/silo-server). Source: https://github.com/LanteaCorp/kingfisher-server. The Go and web dependencies compiled into it are listed in that repository's `THIRD_PARTY_NOTICES.md`, shipped as `Contents/Resources/licenses/kingfisher-server/THIRD_PARTY_NOTICES.md`.
-- **FFmpeg** (`Contents/Resources/ffmpeg/`) is Silo FFmpeg 8.1.3-silo7, an unmodified release build of https://github.com/Silo-Server/silo-ffmpeg (tag `v8.1.3-silo7`, commit `a3b313f006d2398716e9a527490dd54ddd5858d6`), based on jellyfin-ffmpeg v8.1.3-2 (commit `7250de8375a4959ac1c25c139ce9789fdac199fb`). It is configured with `--enable-gpl --enable-version3`, so `ffmpeg` and `ffprobe` are licensed GPL-3.0-or-later as a whole. Its own licence texts, notices and `SOURCE` file ship in `Contents/Resources/ffmpeg/share/licenses/silo-ffmpeg/`; the libraries it bundles are listed in the FFmpeg section below.
+- **Silo server** (`Contents/Helpers/kingfisher-server`): AGPL-3.0-or-later, built from unmodified [Silo](https://github.com/Silo-Server/silo-server) source. Source: https://github.com/Silo-Server/silo-server. The Go and web dependencies compiled into it are listed in that repository's `THIRD_PARTY_NOTICES.md`, shipped as `Contents/Resources/licenses/kingfisher-server/THIRD_PARTY_NOTICES.md`.
+- **FFmpeg** (`Contents/Resources/ffmpeg/`) is Silo FFmpeg 8.1.3-silo8, an unmodified release build of https://github.com/Silo-Server/silo-ffmpeg (tag `v8.1.3-silo8`, commit `60dc9850fa8b7e6255a9035b2fe78553edf81b51`), based on jellyfin-ffmpeg v8.1.3-2 (commit `7250de8375a4959ac1c25c139ce9789fdac199fb`). It is configured with `--enable-gpl --enable-version3`, so `ffmpeg` and `ffprobe` are licensed GPL-3.0-or-later as a whole. Its own licence texts, notices and `SOURCE` file ship in `Contents/Resources/ffmpeg/share/licenses/silo-ffmpeg/`; the libraries it bundles are listed in the FFmpeg section below.
 - LGPL-licensed libraries are dynamically linked as separate `.dylib` files and can be replaced by the user.
 - The other third-party components are unmodified builds of the Homebrew formulae at the versions listed. Corresponding source is available from the source URLs below, or from the Homebrew formula of the same name and version (https://github.com/Homebrew/homebrew-core).
 
@@ -91,7 +91,7 @@ Shipped in `Contents/Resources/ffmpeg/`.
 
 | Component | Version | Licence (SPDX) | Homepage | Source |
 |---|---|---|---|---|
-| silo-ffmpeg | 8.1.3-silo7 | GPL-3.0-or-later | https://github.com/Silo-Server/silo-ffmpeg | https://github.com/Silo-Server/silo-ffmpeg/tree/v8.1.3-silo7 |
+| silo-ffmpeg | 8.1.3-silo8 | GPL-3.0-or-later | https://github.com/Silo-Server/silo-ffmpeg | https://github.com/Silo-Server/silo-ffmpeg/tree/v8.1.3-silo8 |
 | brotli | 1.2.1 | MIT | https://github.com/google/brotli | https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz |
 | dav1d | 1.5.5 | BSD-2-Clause | https://code.videolan.org/videolan/dav1d | https://code.videolan.org/videolan/dav1d/-/archive/1.5.5/dav1d-1.5.5.tar.bz2 |
 | freetype | 2.15.0 | FTL | https://www.freetype.org/ | https://downloads.sourceforge.net/project/freetype/freetype2/2.15.0/freetype-2.15.0.tar.xz |
@@ -100,7 +100,7 @@ Shipped in `Contents/Resources/ffmpeg/`.
 | glib | 2.90.2 | LGPL-2.1-or-later | https://docs.gtk.org/glib/ | https://download.gnome.org/sources/glib/2.90/glib-2.90.2.tar.xz |
 | graphite2 | 1.3.15 | MIT OR MPL-2.0 OR LGPL-2.1-or-later OR GPL-2.0-or-later | https://graphite.sil.org/ | https://github.com/silnrsi/graphite/releases/download/1.3.15/graphite2-1.3.15.tgz |
 | harfbuzz | 15.2.0 | MIT | https://github.com/harfbuzz/harfbuzz | https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz |
-| lame | 4.0 | LGPL-2.0-or-later | https://lame.sourceforge.io/ | https://lame.sourceforge.io/ (Homebrew lame 4.0) |
+| lame | 4.1 | LGPL-2.0-or-later | https://lame.sourceforge.io/ | https://downloads.sourceforge.net/project/lame/lame/4.1/lame-4.1.tar.gz |
 | libass | 0.17.5 | ISC | https://github.com/libass/libass | https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz |
 | libogg | 1.3.6 | BSD-3-Clause | https://www.xiph.org/ogg/ | https://ftp.osuosl.org/pub/xiph/releases/ogg/libogg-1.3.6.tar.gz |
 | libpng | 1.6.59 | libpng-2.0 | https://www.libpng.org/pub/png/libpng.html | https://downloads.sourceforge.net/project/libpng/libpng16/1.6.59/libpng-1.6.59.tar.xz |
@@ -112,5 +112,5 @@ Shipped in `Contents/Resources/ffmpeg/`.
 | pcre2 | 10.49 | BSD-3-Clause | https://www.pcre.org/ | https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.bz2 |
 | webp | 1.6.0 | BSD-3-Clause | https://developers.google.com/speed/webp/ | https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz |
 | x264 | r3222 | GPL-2.0-or-later | https://www.videolan.org/developers/x264.html | https://code.videolan.org/videolan/x264.git |
-| x265 | 4.3 | GPL-2.0-or-later | https://github.com/Multicorewareinc/x265 | https://github.com/Multicorewareinc/x265 (Homebrew x265 4.3) |
+| x265 | 4.4 | GPL-2.0-or-later | https://github.com/Multicorewareinc/x265 | https://github.com/Multicorewareinc/x265/releases/download/4.4/x265_4.4.tar.gz |
 | zimg | 3.0.6 | WTFPL | https://github.com/sekrit-twc/zimg | https://github.com/sekrit-twc/zimg/archive/refs/tags/release-3.0.6.tar.gz |

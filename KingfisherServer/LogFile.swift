@@ -23,6 +23,6 @@ final class LogFile {
     }
 
     func note(_ message: String) {
-        try? handle?.write(contentsOf: Data("[kingfisher] \(message)\n".utf8))
+        try? handle?.write(contentsOf: Data("[\(Brand.slug)] \(message)\n".utf8))
     }
 }

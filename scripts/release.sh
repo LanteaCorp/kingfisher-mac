@@ -2,6 +2,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+repo="$PWD"
+. scripts/brand.sh
 
 identity="${DEVELOPER_ID_APPLICATION:-}"
 if [ -z "$identity" ]; then
@@ -13,14 +15,20 @@ if [ -z "$identity" ]; then
   exit 1
 fi
 
-profile="${NOTARY_PROFILE:-kingfisher-notary}"
+profile="${NOTARY_PROFILE:-$brand_slug-notary}"
+if [ -n "${NOTARY_KEY:-}" ]; then
+  notary_auth=(--key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+else
+  notary_auth=(--keychain-profile "$profile")
+fi
 team="$(security find-certificate -c "$identity" -p | openssl x509 -noout -subject -nameopt multiline | awk '/organizationalUnitName/{print $3; exit}')"
 derived="build/release"
-app="$derived/Build/Products/Release/Kingfisher Server.app"
+app="$derived/Build/Products/Release/$brand_name Server.app"
 
 xcodegen generate
 rm -rf "$derived"
 xcodebuild -project KingfisherServer.xcodeproj -scheme KingfisherServer -configuration Release \
+  -xcconfig "$brand_file" \
   -derivedDataPath "$derived" \
   ${KINGFISHER_BINARIES_DIR:+KINGFISHER_BINARIES_DIR="$KINGFISHER_BINARIES_DIR"} \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$identity" DEVELOPMENT_TEAM="$team" \
@@ -30,7 +38,7 @@ xcodebuild -project KingfisherServer.xcodeproj -scheme KingfisherServer -configu
 codesign --verify --deep --strict --verbose=2 "$app"
 spctl -a -t exec -vv "$app" || true
 
-dmg="build/Kingfisher Server.dmg"
+dmg="build/$brand_name Server.dmg"
 
 build_dmg() {
   DEVELOPER_ID_APPLICATION="$identity" scripts/make-dmg.sh "$app" "$dmg"
@@ -47,10 +55,10 @@ if [ -n "${SKIP_NOTARIZE:-}" ]; then
   exit 0
 fi
 
-submit_zip="$derived/KingfisherServer-submit.zip"
+submit_zip="$derived/${brand_name}Server-submit.zip"
 
 notarize() {
-  xcrun notarytool submit "$1" --keychain-profile "$profile" --wait | tee "$derived/notary.log"
+  xcrun notarytool submit "$1" "${notary_auth[@]}" --wait | tee "$derived/notary.log"
   grep -q "status: Accepted" "$derived/notary.log" || { echo "error: notarisation was not accepted; see xcrun notarytool log <id>" >&2; exit 1; }
 }
 

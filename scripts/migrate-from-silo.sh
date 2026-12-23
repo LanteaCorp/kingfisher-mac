@@ -1,9 +1,13 @@
 #!/bin/bash
-# Moves a Silo server running in Docker on this Mac into the Kingfisher Server app.
+# Moves a Silo server running in Docker on this Mac into the macOS server app.
 # Self-contained: copy this one file to the Mac that runs Silo. See README.md.
 set -eEuo pipefail
 trap 'echo "error: stopped at line $LINENO" >&2' ERR
 umask 077
+BRAND_NAME="${BRAND_NAME:-Kingfisher}" BRAND_SLUG="${BRAND_SLUG:-kingfisher}"
+BRAND_BUNDLE_ID="${BRAND_BUNDLE_ID:-com.lanteacorp.kingfisher.server}"
+rows_app="rows-$BRAND_SLUG.txt"
+[ "$BRAND_SLUG" != silo ] || rows_app=rows-silo-app.txt
 export PATH="$PATH:/usr/local/bin:$HOME/.orbstack/bin"
 
 usage() {
@@ -17,18 +21,18 @@ usage: $(basename "$0") [plan|migrate|rollback] [options]
   --silo NAME              Silo server container (default: detected)
   --postgres NAME          its PostgreSQL container, if it has one of its own (default: detected)
   --map /container=/host   where a container folder is on this Mac (repeatable)
-  --app PATH               default: /Applications/Kingfisher Server.app
-  --replace-existing       move an existing Kingfisher data folder aside (never deleted)
+  --app PATH               default: /Applications/$BRAND_NAME Server.app
+  --replace-existing       move an existing $BRAND_NAME data folder aside (never deleted)
   --yes                    do not ask for confirmation
 
 KINGFISHER_DATA_ROOT and KINGFISHER_MIGRATION_DIR override the data folder and the
-folder that keeps the database dump (default: ~/Kingfisher-migration).
+folder that keeps the database dump (default: ~/$BRAND_NAME-migration).
 EOF
 }
 
-stage=plan silo="" pg="" app="/Applications/Kingfisher Server.app" replace="" yes=""
-root="${KINGFISHER_DATA_ROOT:-$HOME/Library/Application Support/Kingfisher}"
-work="${KINGFISHER_MIGRATION_DIR:-$HOME/Kingfisher-migration}"
+stage=plan silo="" pg="" app="/Applications/$BRAND_NAME Server.app" replace="" yes=""
+root="${KINGFISHER_DATA_ROOT:-$HOME/Library/Application Support/$BRAND_NAME}"
+work="${KINGFISHER_MIGRATION_DIR:-$HOME/$BRAND_NAME-migration}"
 map_old=() map_new=() map_smb=() problems=0 updaters="" node_job="gui/$(id -u)/org.siloserver.node"
 case "${1:-}" in plan|migrate|rollback) stage="$1"; shift ;; esac
 while [ $# -gt 0 ]; do
@@ -54,7 +58,7 @@ warn() { printf 'WARN     %s\n' "$*"; }
 problem() { printf 'PROBLEM  %s\n' "$*"; problems=$((problems + 1)); }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 gb() { awk -v k="$1" 'BEGIN { printf "%.1f GB", k / 1048576 }'; }
-app_running() { pgrep -f '/Contents/MacOS/Kingfisher Server$' >/dev/null; }
+app_running() { pgrep -f "/Contents/MacOS/$BRAND_NAME Server\$" >/dev/null; }
 
 # --- containers ---------------------------------------------------------------
 
@@ -81,7 +85,7 @@ single="" nodes=()
 find_containers() {
   local name image mode url rest host candidate servers=()
   while IFS='|' read -r name image; do
-    case "$image" in *silo-server*|*kingfisher-server*) ;; *) continue ;; esac
+    case "$image" in *silo-server*|*"$BRAND_SLUG"-server*) ;; *) continue ;; esac
     mode="$(container_env "$name" MODE)"
     case "$mode" in transcode|proxy) nodes+=("$name") ;; *) servers+=("$name") ;; esac
   done < <(docker ps -a --format '{{.Names}}|{{.Image}}')
@@ -119,9 +123,9 @@ minos() {
 }
 
 setup_app() {
-  server_bin="$app/Contents/Helpers/kingfisher-server"
+  server_bin="$app/Contents/Helpers/$BRAND_SLUG-server"
   pgbin="$app/Contents/Resources/postgres/bin"
-  [ -x "$server_bin" ] && [ -x "$pgbin/postgres" ] || die "no Kingfisher Server app at $app"
+  [ -x "$server_bin" ] && [ -x "$pgbin/postgres" ] || die "no $BRAND_NAME Server app at $app"
   export LC_ALL=en_US.UTF-8 OPENSSL_CONF="$app/Contents/Resources/etc/openssl.cnf"
 }
 
@@ -129,7 +133,7 @@ setup_app() {
 
 check_app() {
   local f m need=0 have
-  for f in "$app/Contents/MacOS/Kingfisher Server" "$server_bin" "$pgbin/postgres" "$app/Contents/Resources/ffmpeg/bin/ffmpeg"; do
+  for f in "$app/Contents/MacOS/$BRAND_NAME Server" "$server_bin" "$pgbin/postgres" "$app/Contents/Resources/ffmpeg/bin/ffmpeg"; do
     m="$(minos "$f")" || { problem "$(basename "$f") is not an arm64 binary"; continue; }
     [ "$m" -le "$need" ] || need="$m"
   done
@@ -137,7 +141,7 @@ check_app() {
   m="macOS $((need >> 16)).$((need >> 8 & 255)) or later; this Mac has $(sw_vers -productVersion) ($(uname -m))"
   if [ "$have" -ge "$need" ] && [ "$(uname -m)" = arm64 ]; then ok "the app needs $m"; else problem "the app needs $m"; fi
   if app_running; then
-    if [ "$stage" = migrate ]; then problem "Kingfisher Server is running; quit it first"; else warn "Kingfisher Server is running; quit it before migrating"; fi
+    if [ "$stage" = migrate ]; then problem "$BRAND_NAME Server is running; quit it first"; else warn "$BRAND_NAME Server is running; quit it before migrating"; fi
   fi
   if [ -e "$root" ]; then
     if [ -n "$replace" ]; then warn "existing data in $root will be moved aside"
@@ -298,8 +302,8 @@ check_compat() { # name, setting, variable, port
   local now; now="$(host_port "$3" "$4")"
   if [ "$(setting "$2")" = false ]; then ok "$1 apps: turned off in Silo, and stays off"
   elif [ "$now" = "$4" ]; then ok "$1 apps keep their address, port $4"
-  elif [ -z "$now" ]; then warn "$1 apps: Silo does not publish this port, Kingfisher will answer on $4"
-  else warn "$1 apps connect to port $now now; Kingfisher always uses $4, so change it in those apps"; fi
+  elif [ -z "$now" ]; then warn "$1 apps: Silo does not publish this port, $BRAND_NAME will answer on $4"
+  else warn "$1 apps connect to port $now now; $BRAND_NAME always uses $4, so change it in those apps"; fi
 }
 
 # Watchtower updates containers; autoheal restarts unhealthy ones, which Silo is while its server is stopped for the copy.
@@ -320,7 +324,7 @@ check_updaters() {
 
 check_environment() {
   local port owner name c policy
-  app_port="$(defaults read com.lanteacorp.kingfisher.server port 2>/dev/null || echo 8080)"
+  app_port="$(defaults read "$BRAND_BUNDLE_ID" port 2>/dev/null || echo 8080)"
   web_port="$(host_port PORT 8080)"
   for port in "$app_port" 8096 13378; do
     if grep -q "|$port\$" <<<"$(published "$silo")"; then ok "port $port is Silo's and becomes free when it stops"
@@ -329,9 +333,9 @@ check_environment() {
       problem "port $port is in use by ${owner:-another program}"
     else ok "port $port is free"; fi
   done
-  if [ -z "$web_port" ]; then warn "$silo publishes no web port; Kingfisher will answer on $app_port"
-  elif [ "$web_port" = "$app_port" ]; then ok "Kingfisher will answer on Silo's port $web_port"
-  else warn "Silo answers on port $web_port, Kingfisher on $app_port. To keep the address, before opening the app: defaults write com.lanteacorp.kingfisher.server port -int $web_port"; fi
+  if [ -z "$web_port" ]; then warn "$silo publishes no web port; $BRAND_NAME will answer on $app_port"
+  elif [ "$web_port" = "$app_port" ]; then ok "$BRAND_NAME will answer on Silo's port $web_port"
+  else warn "Silo answers on port $web_port, $BRAND_NAME on $app_port. To keep the address, before opening the app: defaults write $BRAND_BUNDLE_ID port -int $web_port"; fi
   check_compat Jellyfin jellyfin_compat.enabled JF_PORT 8096
   check_compat Audiobookshelf audiobookshelf_compat.enabled ABS_PORT 13378
   for c in "$silo" ${nodes[@]+"${nodes[@]}"}; do
@@ -344,7 +348,7 @@ check_environment() {
   name="$(inspect '{{range .Config.Env}}{{println .}}{{end}}' "$silo" | sed -n 's/^\(SILO_[A-Z0-9_]*\)=..*/\1/p' | sed '/^SILO_PLUGIN_CACHE_DIR$/d' | sort | tr '\n' ' ')"
   [ -z "$name" ] || warn "set in the container only (most are also stored in the database; check SILO_SYNC_ENABLED, SILO_NET_* and *_FILE): $name"
   if launchctl print "$node_job" >/dev/null 2>&1; then
-    warn "a native Silo transcode node runs on this Mac; Kingfisher does not need it (see the next steps)"
+    warn "a native Silo transcode node runs on this Mac; $BRAND_NAME does not need it (see the next steps)"
   fi
   while read -r name; do [ -z "$name" ] || warn "address that may only work inside Docker, check it in the admin settings: $name"; done < <(psql_source <<'SQL' 2>&1 | sed -n 's/^.*KF: //p'
 DO $$
@@ -391,7 +395,7 @@ quote() { printf "'%s'" "$(printf %s "$1" | sed "s/'/''/g")"; }
 
 # The app has no psql, so SQL runs in PostgreSQL's single-user mode: a command ends at ";" and a blank line.
 sql_target() {
-  "$pgbin/postgres" --single -j -D "$new/postgres/data" -c exit_on_error=on -c log_min_messages=warning kingfisher >>"$log" 2>&1 ||
+  "$pgbin/postgres" --single -j -D "$new/postgres/data" -c exit_on_error=on -c log_min_messages=warning "$BRAND_SLUG" >>"$log" 2>&1 ||
     die "a database step failed; see $log$(sed -nE 's/^.*(ERROR|FATAL): */: /p; s/^.*DETAIL: */ - /p' "$log" | tail -2)"
 }
 
@@ -402,7 +406,7 @@ postgres_up() {
   local i
   for ((i = 0; i < 120; i++)); do
     kill -0 "$pg_pid" 2>/dev/null || die "the app's PostgreSQL did not start; see $log"
-    ! "$pgbin/pg_isready" -q -h "$sock" -U kingfisher || return 0
+    ! "$pgbin/pg_isready" -q -h "$sock" -U "$BRAND_SLUG" || return 0
     sleep 0.5
   done
   die "the app's PostgreSQL did not become ready; see $log"
@@ -637,19 +641,19 @@ migrate() {
   fi
 
   step "Restoring into the app's PostgreSQL"
-  "$pgbin/initdb" -D "$new/postgres/data" -U kingfisher --encoding=UTF8 --locale=en_US.UTF-8 \
+  "$pgbin/initdb" -D "$new/postgres/data" -U "$BRAND_SLUG" --encoding=UTF8 --locale=en_US.UTF-8 \
     --auth-local=trust --auth-host=scram-sha-256 >>"$log" 2>&1 || die "initdb failed; see $log"
   sock="$(mktemp -d /tmp/kfm.XXXXXX)"
   postgres_up
-  "$pgbin/createdb" -h "$sock" -U kingfisher kingfisher
-  restore() { "$pgbin/pg_restore" --no-owner --no-privileges --exit-on-error -h "$sock" -U kingfisher -d kingfisher "$@" "$backup/silo.dump" >>"$log" 2>&1 || die "pg_restore failed; see $log"; }
+  "$pgbin/createdb" -h "$sock" -U "$BRAND_SLUG" "$BRAND_SLUG"
+  restore() { "$pgbin/pg_restore" --no-owner --no-privileges --exit-on-error -h "$sock" -U "$BRAND_SLUG" -d "$BRAND_SLUG" "$@" "$backup/silo.dump" >>"$log" 2>&1 || die "pg_restore failed; see $log"; }
   restore --section=pre-data
   restore --section=data -j 4
   postgres_down
   before=$(($(wc -l <"$log") + 1))
   count_sql | sql_target
-  report "$before" | sed 's/^  //' >"$backup/rows-kingfisher.txt"
-  cmp -s "$backup/rows-silo.txt" "$backup/rows-kingfisher.txt" || die "row counts differ; compare rows-silo.txt and rows-kingfisher.txt in $backup"
+  report "$before" | sed 's/^  //' >"$backup/$rows_app"
+  cmp -s "$backup/rows-silo.txt" "$backup/$rows_app" || die "row counts differ; compare rows-silo.txt and $rows_app in $backup"
   say "  $(awk '{ n += $2 } END { print n " rows in " NR " tables, the same as in Silo" }' "$backup/rows-silo.txt")"
   before=$(($(wc -l <"$log") + 1))
   # normalized_title is recomputed on restore, and macOS classifies a few characters (such as the numeral II) differently
@@ -677,7 +681,7 @@ SQL
   step "Putting the data in place"
   if [ -e "$root" ]; then
     [ -n "$replace" ] || die "$root appeared meanwhile"
-    ! app_running || die "Kingfisher Server was started meanwhile"
+    ! app_running || die "$BRAND_NAME Server was started meanwhile"
     mv "$root" "$root.before-$ts"
     say "  the previous data is now $root.before-$ts"
   fi
@@ -686,21 +690,21 @@ SQL
   say "  $root"
 
   say
-  say "Done. Silo is stopped and intact; Kingfisher Server has not been started."
+  say "Done. Silo is stopped and intact; $BRAND_NAME Server has not been started."
   say "Next steps, in this order:"
   if [ -n "$web_port" ] && [ "$web_port" != "$app_port" ]; then
-    say "  - Keep Silo's address: defaults write com.lanteacorp.kingfisher.server port -int $web_port"
+    say "  - Keep Silo's address: defaults write $BRAND_BUNDLE_ID port -int $web_port"
   fi
   if launchctl print "$node_job" >/dev/null 2>&1; then
     say "  - Stop the old transcode node, now and at login: launchctl bootout $node_job; launchctl disable $node_job"
     say "    (to have it back: launchctl enable $node_job; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.siloserver.node.plist)"
   fi
   say "  - Make sure the media is mounted: $(printf '%s  ' "${map_new[@]}")"
-  say "  - Open Kingfisher Server, allow access to the media when macOS asks, and play something."
+  say "  - Open $BRAND_NAME Server, allow access to the media when macOS asks, and play something."
   say "  - Update anything that calls Silo by its container name, and the addresses listed as WARN above."
   [ -z "$updaters" ] || say "  - See the notes above before starting$updaters again."
   [ -n "$single" ] || say "  - $pg and any Redis container still run; nothing uses them now, so you can stop them with docker stop."
-  say "To go back to Silo: quit Kingfisher Server, then run: $0 rollback"
+  say "To go back to Silo: quit $BRAND_NAME Server, then run: $0 rollback"
   say "The dump in $backup holds your whole library and accounts; keep it private."
 }
 
@@ -708,7 +712,7 @@ SQL
 
 rollback() {
   local list="" f c containers=()
-  ! app_running || die "quit Kingfisher Server first; it uses the same ports"
+  ! app_running || die "quit $BRAND_NAME Server first; it uses the same ports"
   for f in "$work"/*/containers; do [ ! -f "$f" ] || list="$f"; done
   if [ -n "$list" ]; then while read -r c; do containers+=("$c"); done <"$list"
   else find_containers; containers=($([ -n "$single" ] || echo "$pg") "$silo" ${nodes[@]+"${nodes[@]}"}); fi
@@ -717,8 +721,8 @@ rollback() {
       docker restart -t 120 "$c" >/dev/null || die "could not restart $c"; say "restarted $c"
     else docker start "$c" >/dev/null || die "could not start $c"; say "started $c"; fi
   done
-  say "Silo is back as it was when it was stopped. Anything watched or changed in Kingfisher since then is not in it."
-  [ ! -e "$root" ] || say "Kingfisher's data is still in $root; a new migration needs --replace-existing."
+  say "Silo is back as it was when it was stopped. Anything watched or changed in $BRAND_NAME since then is not in it."
+  [ ! -e "$root" ] || say "$BRAND_NAME's data is still in $root; a new migration needs --replace-existing."
 }
 
 command -v docker >/dev/null || die "docker not found; is OrbStack installed and running?"

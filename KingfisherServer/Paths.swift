@@ -1,11 +1,21 @@
 import Foundation
 
+enum Brand {
+    static let name = value("BrandName")
+    static let slug = value("BrandSlug")
+    static let menuBarIcon = value("BrandMenuBarIcon")
+
+    private static func value(_ key: String) -> String {
+        Bundle.main.object(forInfoDictionaryKey: key) as! String
+    }
+}
+
 enum AppPaths {
     private static let fm = FileManager.default
     private static let home = fm.homeDirectoryForCurrentUser
 
-    static let root = home.appendingPathComponent("Library/Application Support/Kingfisher")
-    static let logs = home.appendingPathComponent("Library/Logs/Kingfisher")
+    static let root = home.appendingPathComponent("Library/Application Support/\(Brand.name)")
+    static let logs = home.appendingPathComponent("Library/Logs/\(Brand.name)")
     static let postgres = root.appendingPathComponent("postgres")
     static let postgresData = postgres.appendingPathComponent("data")
     static let postgresRun = postgres.appendingPathComponent("run")

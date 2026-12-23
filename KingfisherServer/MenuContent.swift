@@ -7,7 +7,7 @@ struct MenuContent: View {
 
     var body: some View {
         Text(server.statusText)
-        Button("Open Kingfisher") { NSWorkspace.shared.open(server.webURL) }
+        Button("Open \(Brand.name)") { NSWorkspace.shared.open(server.webURL) }
             .disabled(server.state != .running)
         Divider()
         if server.canStart {
@@ -26,7 +26,7 @@ struct MenuContent: View {
         Toggle("Launch at Login", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
         Divider()
         Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
-        Button("Quit Kingfisher Server") { NSApp.terminate(nil) }
+        Button("Quit \(Brand.name) Server") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 

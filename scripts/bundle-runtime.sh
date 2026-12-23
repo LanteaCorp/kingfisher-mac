@@ -4,11 +4,11 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 brew="$(brew --prefix)"
 pgc="$brew/opt/postgresql@18/bin/pg_config"
-siloffmpeg="$(cd "${KINGFISHER_SERVER_DIR:-$repo/../kingfisher-server}" && pwd)/internal/siloffmpeg/siloffmpeg.go"
+siloffmpeg="$(cd "${KINGFISHER_SERVER_DIR:-$repo/../silo-server}" && pwd)/internal/siloffmpeg/siloffmpeg.go"
 out="$repo/Binaries/bundle"
 manifest="$repo/build/bundle-manifest.tsv"
-server="$repo/Binaries/kingfisher-server"
-[ -x "$server" ] && [ -x "$pgc" ] && [ -f "$siloffmpeg" ] || { echo "missing kingfisher-server, postgresql@18 or $siloffmpeg" >&2; exit 1; }
+server="$repo/Binaries/server"
+[ -x "$server" ] && [ -x "$pgc" ] && [ -f "$siloffmpeg" ] || { echo "missing Binaries/server, postgresql@18 or $siloffmpeg" >&2; exit 1; }
 [ -f "$repo/Binaries/server-build.json" ] || { echo "missing Binaries/server-build.json, run scripts/build-binaries.sh server" >&2; exit 1; }
 
 rm -rf "$out"
@@ -88,11 +88,11 @@ PY
 vmods="$(echo "$brew"/opt/vips/lib/vips-modules-*)"
 vmo="$out/Resources/vips/lib/$(basename "$vmods")"
 mkdir -p "$vmo"
-cp "$server" "$out/Helpers/kingfisher-server"
+cp "$server" "$out/Helpers/server"
 mkdir -p "$out/Resources"
 cp "$repo/Binaries/server-build.json" "$out/Resources/server-build.json"
 cp "$vmods/vips-heif.dylib" "$vmo/"
-relocate "$out/Frameworks" "$out/Helpers/kingfisher-server" "$server" "$vmo/vips-heif.dylib" "$(realpath "$vmods/vips-heif.dylib")"
+relocate "$out/Frameworks" "$out/Helpers/server" "$server" "$vmo/vips-heif.dylib" "$(realpath "$vmods/vips-heif.dylib")"
 
 pg="$out/Resources/postgres"
 bindir="$("$pgc" --bindir)" sharedir="$("$pgc" --sharedir)" pkglibdir="$("$pgc" --pkglibdir)"

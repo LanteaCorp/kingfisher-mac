@@ -2,10 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>BrandMenuBarIcon</key>
+	<string>$(BRAND_MENUBAR_ICON)</string>
+	<key>BrandName</key>
+	<string>$(BRAND_NAME)</string>
+	<key>BrandSlug</key>
+	<string>$(BRAND_SLUG)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Kingfisher Server</string>
+	<string>$(BRAND_NAME) Server</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -30,6 +36,6 @@
 		<true/>
 	</dict>
 	<key>NSHumanReadableCopyright</key>
-	<string>LanteaCorp, a Lantea LLC company</string>
+	<string>$(BRAND_COPYRIGHT)</string>
 </dict>
 </plist>
